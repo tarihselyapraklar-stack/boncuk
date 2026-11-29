@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>Boncuk</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="simge/simge-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; bottom: 10px; color: #4a6a75;
+    font: 13px system-ui, sans-serif; pointer-events: none; line-height: 1.5; }
+  #hud b { color: #8fd8e6; font-weight: 600; }
+
+  #caption { position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%);
+    width: min(90vw, 900px); text-align: center; color: #ffd9a0;
+    font: 500 clamp(16px, 3.2vw, 28px)/1.35 system-ui, sans-serif;
+    text-shadow: 0 0 12px rgba(255,150,40,0.4); pointer-events: none;
+    transition: opacity .4s; opacity: 0; }
+  #caption.show { opacity: 1; }
+  #caption.user { color: #8fd8e6; text-shadow: 0 0 12px rgba(60,200,255,0.35); }
+
+  .btn { position: fixed; bottom: 18px; width: 58px; height: 58px; border-radius: 50%;
+    border: 1px solid #3a2a18; background: #140c05; color: #ffb347; font-size: 26px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; }
+  #mic { right: 18px; }
+  #mic.on { background: #ff8c1a; color: #000; box-shadow: 0 0 24px rgba(255,140,26,0.7); }
+  #mic.wake { border-color: #ff8c1a; animation: kulak 3s ease-in-out infinite; }
+  @keyframes kulak { 50% { box-shadow: 0 0 14px rgba(255,140,26,0.35); } }
+  #ayar .hafiza { display: grid; gap: 6px; }
+  #ayar .hafiza .baslik { font-size: 13px; color: #c9b8a0; }
+  #hafizaListe { display: grid; gap: 4px; max-height: 160px; overflow-y: auto; }
+  #ayar .hatira { display: flex; align-items: center; gap: 8px; background: #0b0703;
+    border: 1px solid #3a2a18; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+  #ayar .hatira span { flex: 1; }
+  #ayar .hatira button { background: transparent; color: #8a7a66; padding: 2px 6px; }
+  #ayar .yedek { display: flex; flex-wrap: wrap; gap: 6px; }
+  #ayar .yedek button { font-size: 13px !important; padding: 6px 12px !important; }
+  #ayar label.check span { display: flex; align-items: center; gap: 8px; color: #eee; font-size: 14px; }
+  #ayar label.check input { width: 18px; height: 18px; margin: 0; }
+  #gear { right: 88px; width: 44px; height: 44px; bottom: 25px; font-size: 20px; opacity: .6; }
+
+  #ayar { position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none;
+    align-items: center; justify-content: center; font: 15px system-ui, sans-serif; color: #eee; }
+  #ayar.show { display: flex; }
+  #ayar form { background: #17110b; border: 1px solid #3a2a18; border-radius: 14px;
+    padding: 22px; width: min(92vw, 420px); display: grid; gap: 12px;
+    max-height: 90vh; overflow-y: auto; box-sizing: border-box; }
+  #ayar h2 { margin: 0 0 4px; font-size: 18px; color: #ffb347; }
+  #ayar label { display: grid; gap: 4px; font-size: 13px; color: #c9b8a0; }
+  #ayar input, #ayar select { font: 15px system-ui, sans-serif; padding: 9px 10px;
+    border-radius: 8px; border: 1px solid #4a3a28; background: #0b0703; color: #fff; }
+  #ayar small { color: #8a7a66; font-size: 12px; line-height: 1.4; }
+  #ayar .row { display: flex; gap: 10px; justify-content: flex-end; }
+  #ayar button { font: 15px system-ui, sans-serif; padding: 9px 16px; border-radius: 8px;
+    border: 0; cursor: pointer; background: #ff8c1a; color: #000; }
+  #ayar button.ghost { background: transparent; color: #c9b8a0; border: 1px solid #4a3a28; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="caption"></div>
+<div id="gear" class="btn" title="Ayarlar">⚙</div>
+<div id="mic" class="btn" title="Konuş (Boşluk tuşu)">🎤</div>
+<div id="ayar">
+  <form>
+    <h2>Ayarlar</h2>
+    <label>Anthropic API anahtarı
+      <input id="ayarKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+      <small>Yalnızca bu cihazın tarayıcısında saklanır, hiçbir dosyaya yazılmaz.</small>
+    </label>
+    <label>Model
+      <select id="ayarModel">
+        <option value="claude-opus-5-5">Claude Opus 5.5 — en akıllı (varsayılan)</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — dengeli</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 — en hızlı ve ucuz</option>
+      </select>
+    </label>
+    <label>Ses
+      <select id="ayarSes"></select>
+      <small id="sesIpucu"></small>
+    </label>
+    <label>Ses inceliği: <span id="perdeDeger"></span>
+      <input id="ayarPerde" type="range" min="0.5" max="1.6" step="0.05">
+    </label>
+    <label>Konuşma hızı: <span id="hizDeger"></span>
+      <input id="ayarHiz" type="range" min="0.7" max="1.4" step="0.05">
+    </label>
+    <button type="button" class="ghost" id="sesDene">🔊 Sesi dene</button>
+    <label>Robotun adı
+      <input id="ayarAd" type="text" maxlength="20" placeholder="Boncuk">
+    </label>
+    <label>Şu kelimelere de uyan (virgülle ayır)
+      <input id="ayarAdlar" type="text" placeholder="ör. fatih, patik">
+      <small>Konuşma tanıma adımı başka bir kelime olarak anlıyorsa buraya yaz.</small>
+    </label>
+    <div class="hafiza">
+      <div class="baslik">Hatırladıklarım</div>
+      <div id="hafizaListe"></div>
+      <div class="yedek">
+        <button type="button" class="ghost" id="hafizaSil">Hepsini unut</button>
+        <button type="button" class="ghost" id="yedekAl">⬇ Yedekle</button>
+        <button type="button" class="ghost" id="yedekYukle">⬆ Geri yükle</button>
+        <input type="file" id="yedekDosya" accept=".json,application/json" hidden>
+      </div>
+      <small>Yedek; hafızayı, adı, sesi ve diğer ayarları içerir. API anahtarı güvenlik için yedeğe girmez.</small>
+    </div>
+    <label class="check"><span><input id="ayarKamera" type="checkbox"> Kamerayla yüzümü takip et</span>
+      <small>Ön kamera açılır, gözlerim yüzünü takip eder. Görüntü cihazın içinde işlenir, hiçbir yere gönderilmez.</small>
+    </label>
+    <label class="check"><span><input id="ayarUyan" type="checkbox"> Adımı duyunca uyan</span>
+      <small>Açıkken mikrofon sürekli dinler; konuşma, metne çevrilmek için tarayıcının (Google veya Microsoft) sunucularına gider. Claude'a yalnızca adımdan sonra söylediklerin gönderilir.</small>
+    </label>
+    <div class="row">
+      <button type="button" class="ghost" id="ayarIptal">Kapat</button>
+      <button type="submit">Kaydet</button>
+    </div>
+  </form>
+</div>
+<script>
+// ============================================================
+//  Robot gözleri — Aşama 1
+//  Fare = "görülen yüz" (kamera gelene kadar yerine geçer)
+//  Tıkla/dokun = sev · 1-7 = ifade dene · F = tam ekran · H = yardımı gizle
+// ============================================================
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const hud = document.getElementById('hud');
+let W, H;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- İfadeler ----------
+// w,h: göz boyutu çarpanı · lid: üst göz kapağı (0 açık, 1 kapalı)
+// tilt: kapak eğimi (+ kızgın: iç köşeler aşağı, − üzgün: dış köşeler aşağı)
+// cheek: alttan kesme (mutlu "^^" gülümseyen göz) · color: RGB
+// dil: kedi gözbebeği açıklığı (0.05 ince yarık … 0.45 kocaman yuvarlak) · iris: kedi göz rengi
+const EXPR = {
+  normal:   { w: 1.00, h: 1.00, lid: 0.00, tilt:  0.00, cheek: 0.00, color: [34, 230, 255],  dil: 0.32, iris: [255, 150, 30] },
+  mutlu:    { w: 1.05, h: 1.00, lid: 0.00, tilt:  0.00, cheek: 0.55, color: [60, 240, 255],  dil: 0.42, iris: [255, 175, 45] },
+  uzgun:    { w: 0.95, h: 0.85, lid: 0.22, tilt: -0.45, cheek: 0.00, color: [40, 150, 255],  dil: 0.38, iris: [215, 150, 80] },
+  saskin:   { w: 1.20, h: 1.30, lid: 0.00, tilt:  0.00, cheek: 0.00, color: [120, 245, 255], dil: 0.46, iris: [255, 195, 60] },
+  uykulu:   { w: 1.05, h: 0.95, lid: 0.60, tilt:  0.00, cheek: 0.00, color: [30, 170, 210],  dil: 0.20, iris: [225, 125, 30] },
+  sikilmis: { w: 1.00, h: 0.90, lid: 0.45, tilt:  0.05, cheek: 0.00, color: [34, 200, 235],  dil: 0.15, iris: [235, 135, 30] },
+  kizgin:   { w: 1.00, h: 0.90, lid: 0.18, tilt:  0.50, cheek: 0.00, color: [255, 80, 70],   dil: 0.06, iris: [255, 70, 20] },
+};
+let style = 'kedi';   // 'kedi' veya 'robot' — C tuşu değiştirir
+let excite = 0;       // hızlı fare hareketi = "av" heyecanı, gözbebekleri büyür
+const KEYS = ['normal', 'mutlu', 'uzgun', 'saskin', 'uykulu', 'sikilmis', 'kizgin'];
+const LABEL = { normal: 'normal', mutlu: 'mutlu', uzgun: 'üzgün', saskin: 'şaşkın',
+  uykulu: 'uykulu', sikilmis: 'sıkılmış', kizgin: 'kızgın', uyuyor: 'uyuyor' };
+
+// Ekrandaki anlık değerler, hedefe doğru yumuşakça kayar
+const cur = JSON.parse(JSON.stringify(EXPR.normal));
+const gaze = { x: 0, y: 0, tx: 0, ty: 0 };
+
+// ---------- Duygu durumu ----------
+const BORED_AFTER = 20000;   // ms: bu kadar ilgi görmezse sıkılır
+const SLEEPY_AFTER = 60000;  // uykusu gelir
+const ASLEEP_AFTER = 75000;  // uyur
+
+let mood = 'normal';
+let moodUntil = 0;           // geçici ifade bitiş zamanı (0 = yok)
+let lastInteract = performance.now();
+let lastPointer = -1e9;
+let taps = [];
+let hopAt = -1e9;
+let showHud = true;
+
+function setMood(m, ms) { mood = m; moodUntil = performance.now() + ms; }
+
+let yuzustu = false;        // telefon ekranı aşağı bakacak şekilde konduysa
+function isAsleep(now) { return yuzustu || (!moodUntil && now - lastInteract > ASLEEP_AFTER); }
+
+// ---------- Sohbet sırasındaki etkinlik (beyin.js yönetir) ----------
+// null | 'dinliyor' | 'dusunuyor' | 'konusuyor'
+let activity = null;
+window.robot = {
+  setMood(m, ms) { if (EXPR[m]) { lastInteract = performance.now(); setMood(m, ms); } },
+  setActivity(a) { activity = a; lastInteract = performance.now(); nextSaccade = 0; },
+  isAsleep() { return isAsleep(performance.now()); },
+  getMood() { return isAsleep(performance.now()) ? 'uyuyor' : mood; },
+  // Kamera bir yüz gördüğünde çağrılır: x, y -1…1 arası (ekrana göre)
+  lookAt(x, y) {
+    const now = performance.now();
+    if (now - sonYuzGorulme > 60000) yay('yuzGordu');
+    sonYuzGorulme = now;
+    lastPointer = now;
+    gaze.tx = clamp(x, -1, 1);
+    gaze.ty = clamp(y, -1, 1);
+    if (!yuzustu) wakeIfSleeping(now);
+    else lastInteract = now;
+  },
+  // Olaylar: 'sevildi', 'kizdi', 'uyandi', 'sikildi', 'uykusu-geldi', 'uyudu',
+  //          'yuzGordu', 'sallandi', 'kaldirildi', 'yuzustu'
+  on(ad, fn) { (dinleyiciler[ad] = dinleyiciler[ad] || []).push(fn); },
+};
+let sonYuzGorulme = -1e9;
+const dinleyiciler = {};
+function yay(ad) {
+  for (const fn of dinleyiciler[ad] || []) { try { fn(); } catch (e) { console.error(e); } }
+}
+
+let oncekiDurum = 'normal';
+function updateMood(now) {
+  if (activity) lastInteract = now;   // sohbet ederken sıkılmaz, uyumaz
+  if (moodUntil && now > moodUntil) moodUntil = 0;
+  if (moodUntil) return;
+  const idle = now - lastInteract;
+  if (idle > SLEEPY_AFTER) mood = 'uykulu';
+  else if (idle > BORED_AFTER) mood = 'sikilmis';
+  else mood = 'normal';
+  // Durum değişince beyne haber ver
+  const durum = idle > ASLEEP_AFTER ? 'uyuyor' : mood;
+  if (durum !== oncekiDurum) {
+    if (durum === 'sikilmis' && oncekiDurum === 'normal') yay('sikildi');
+    else if (durum === 'uykulu') yay('uykusu-geldi');
+    else if (durum === 'uyuyor') yay('uyudu');
+    oncekiDurum = durum;
+  }
+}
+
+function wakeIfSleeping(now) {
+  const idle = now - lastInteract;
+  lastInteract = now;
+  if (!moodUntil && idle > SLEEPY_AFTER) { setMood('saskin', 1400); yay('uyandi'); return true; }
+  return false;
+}
+
+// ---------- Girdi ----------
+let lastPX = null, lastPY = null;
+addEventListener('pointermove', e => {
+  const now = performance.now();
+  const moved = lastPX === null ? 0 : Math.hypot(e.clientX - lastPX, e.clientY - lastPY);
+  if (lastPX !== null && moved < 3) return;
+  excite = Math.min(1, excite + moved / 250);
+  lastPX = e.clientX; lastPY = e.clientY;
+  lastPointer = now;
+  gaze.tx = clamp((e.clientX / W) * 2 - 1, -1, 1);
+  gaze.ty = clamp((e.clientY / H) * 2 - 1, -1, 1);
+  wakeIfSleeping(now);
+});
+
+addEventListener('pointerdown', e => {
+  const now = performance.now();
+  requestWakeLock();
+  taps = taps.filter(t => now - t < 1500);
+  taps.push(now);
+  if (wakeIfSleeping(now)) return;
+  hopAt = now;
+  if (taps.length >= 5) { setMood('kizgin', 2500); taps = []; yay('kizdi'); }
+  else { setMood('mutlu', 2000); if (taps.length === 1) yay('sevildi'); }
+});
+
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input, select, textarea')) return;
+  const i = parseInt(e.key, 10);
+  if (i >= 1 && i <= KEYS.length) { lastInteract = performance.now(); setMood(KEYS[i - 1], 4000); }
+  else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+  else if (e.key === 'h' || e.key === 'H') showHud = !showHud;
+  else if (e.key === 'c' || e.key === 'C') style = style === 'kedi' ? 'robot' : 'kedi';
+  else if (e.key === 's' || e.key === 'S') sallandi(performance.now());          // telefonu sallamayı dener
+  else if (e.key === 'y' || e.key === 'Y') yuzustuDegisti(!yuzustu, performance.now());
+});
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+}
+addEventListener('dblclick', toggleFullscreen);
+
+// Ekran kapanmasın (telefonda önemli)
+let wakeLock = null;
+async function requestWakeLock() {
+  try { if (!wakeLock && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); }
+  catch (_) {}
+}
+document.addEventListener('visibilitychange', () => { wakeLock = null; });
+
+// ---------- Hareket sensörü (telefonda) ----------
+// Sallanınca başı döner, uzun süre dururken kaldırılınca sevinir, yüzüstü konunca uyur.
+let sonSallama = -1e9;
+let hareketsizSince = performance.now();
+
+function sallandi(now) {
+  if (now - sonSallama < 2500) return;
+  sonSallama = now;
+  lastInteract = now;
+  dizzyUntil = now + 2200;
+  setMood('saskin', 2600);
+  yay('sallandi');
+}
+
+function yuzustuDegisti(asagi, now) {
+  if (asagi === yuzustu) return;
+  yuzustu = asagi;
+  if (asagi) yay('yuzustu');
+  else { lastInteract = now; setMood('saskin', 1400); yay('uyandi'); }
+}
+
+addEventListener('devicemotion', e => {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  const now = performance.now();
+  const sarsinti = Math.abs(Math.hypot(a.x, a.y, a.z) - 9.81);   // yerçekiminden sapma
+  if (sarsinti > 12) sallandi(now);
+  else if (sarsinti > 2.5) {
+    // 30 saniyedir kıpırdamıyorken birden hareket ettiyse: biri onu eline aldı
+    if (now - hareketsizSince > 30000 && now - sonSallama > 2500 && !yuzustu) {
+      lastInteract = now;
+      hopAt = now;
+      setMood('mutlu', 2500);
+      yay('kaldirildi');
+    }
+    hareketsizSince = now;
+  }
+  // Ekran aşağı bakıyorsa z ekseni yaklaşık -9.8 olur
+  if (a.z < -8) yuzustuDegisti(true, now);
+  else if (a.z > -4) yuzustuDegisti(false, now);
+});
+
+// ---------- Göz kırpma ve bakış ----------
+let nextBlink = performance.now() + 2000, blinkStart = -1, doubleBlink = false;
+let nextSaccade = 0;
+
+function blinkAmount(now) {
+  if (blinkStart < 0 && now > nextBlink) {
+    blinkStart = now;
+    doubleBlink = Math.random() < 0.2;
+  }
+  if (blinkStart < 0) return 0;
+  const dur = 150, t = now - blinkStart;
+  const total = doubleBlink ? dur * 2.4 : dur;
+  if (t > total) {
+    blinkStart = -1;
+    const slow = mood === 'uykulu' || mood === 'sikilmis';
+    nextBlink = now + (slow ? 1500 : 2000) + Math.random() * 4000;
+    return 0;
+  }
+  const local = doubleBlink && t > dur * 1.4 ? t - dur * 1.4 : t;
+  if (local > dur) return 0;
+  return Math.sin((local / dur) * Math.PI);
+}
+
+let dizzyUntil = 0;
+function idleGaze(now) {
+  if (now < dizzyUntil) {
+    gaze.tx = Math.cos(now / 140) * 0.85;
+    gaze.ty = Math.sin(now / 140) * 0.6;
+    return;
+  }
+  if (activity === 'dinliyor' || activity === 'konusuyor') {
+    // karşısındakine bakar
+    if (now - lastPointer > 1500) { gaze.tx = 0; gaze.ty = -0.05; }
+    return;
+  }
+  if (activity === 'dusunuyor') {
+    // düşünürken yukarı, bir o yana bir bu yana bakar
+    if (now < nextSaccade) return;
+    gaze.tx = (gaze.tx > 0 ? -1 : 1) * (0.5 + Math.random() * 0.3);
+    gaze.ty = -0.7;
+    nextSaccade = now + 700 + Math.random() * 600;
+    return;
+  }
+  if (now - lastPointer < 3000) return;    // biri "bakıyorsa" ona bak
+  if (now < nextSaccade) return;
+  if (mood === 'uykulu') { gaze.tx = 0; gaze.ty = 0.5; nextSaccade = now + 3000; return; }
+  if (mood === 'sikilmis') {
+    gaze.tx = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.5);
+    gaze.ty = 0.2 + Math.random() * 0.5;
+    nextSaccade = now + 2500 + Math.random() * 3000;
+    return;
+  }
+  // çoğunlukla merkeze yakın, ara sıra etrafa bakar
+  const far = Math.random() < 0.3;
+  gaze.tx = (Math.random() * 2 - 1) * (far ? 0.9 : 0.3);
+  gaze.ty = (Math.random() * 2 - 1) * (far ? 0.6 : 0.2);
+  nextSaccade = now + 800 + Math.random() * 3000;
+}
+
+// ---------- Çizim ----------
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function roundRect(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawEye(cx, cy, w, h, side, e) {
+  // side: -1 sol göz, +1 sağ göz. İç köşe = yüzün ortasına bakan taraf
+  const x = cx - w / 2, y = cy - h / 2;
+  const [r, g, b] = e.color;
+  ctx.save();
+  ctx.shadowColor = `rgba(${r|0},${g|0},${b|0},0.8)`;
+  ctx.shadowBlur = w * 0.25;
+  ctx.fillStyle = `rgb(${r|0},${g|0},${b|0})`;
+  roundRect(x, y, w, h, w * 0.24);
+  ctx.fill();
+  ctx.restore();
+  applyLids(cx, cy, w, h, side, e);
+}
+
+// Göz kapakları ve mutlu yanak: gözün üstüne siyah şekiller çizerek ifade verir
+function applyLids(cx, cy, w, h, side, e) {
+  const x = cx - w / 2, y = cy - h / 2;
+  ctx.fillStyle = '#000';
+  // Üst kapak (eğimli)
+  const pad = w * 0.3;
+  const base = y + e.lid * h;
+  const innerX = side < 0 ? x + w + pad : x - pad;
+  const outerX = side < 0 ? x - pad : x + w + pad;
+  const innerY = base + e.tilt * h * 0.4;
+  const outerY = base - e.tilt * h * 0.4;
+  if (e.lid > 0.01 || Math.abs(e.tilt) > 0.01) {
+    ctx.beginPath();
+    ctx.moveTo(outerX, outerY);
+    ctx.lineTo(innerX, innerY);
+    ctx.lineTo(innerX, y - h);
+    ctx.lineTo(outerX, y - h);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Alttan yanak (mutlu göz)
+  if (e.cheek > 0.01) {
+    const ry = h * 0.6;
+    ctx.beginPath();
+    ctx.ellipse(cx, y + h + ry - e.cheek * h * 0.8, w * 0.85, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ---------- Kedi gözü ----------
+function lerp(a, b, t) { return a + (b - a) * t; }
+function rgb(c, m = 1, add = 0, a = 1) {
+  return `rgba(${clamp(c[0] * m + add, 0, 255) | 0},${clamp(c[1] * m + add, 0, 255) | 0},${clamp(c[2] * m + add, 0, 255) | 0},${a})`;
+}
+
+// Badem şeklinde, dış köşesi yukarı çekik göz
+// side = -1 sol göz, +1 sağ göz. İç köşe (buruna yakın) sivri ve aşağıda,
+// dış köşe yukarıda; üst kenar kavisli, alt kenar daha düz.
+function almondPath(cx, cy, w, h, side) {
+  const x = cx - w / 2;
+  const inX = side < 0 ? x + w : x, outX = side < 0 ? x : x + w;
+  const inY = cy + h * 0.2, outY = cy - h * 0.12;
+  ctx.beginPath();
+  ctx.moveTo(inX, inY);
+  ctx.bezierCurveTo(inX + side * w * 0.2, cy - h * 0.62, outX - side * w * 0.3, cy - h * 0.75, outX, outY);
+  ctx.bezierCurveTo(outX - side * w * 0.12, cy + h * 0.55, inX + side * w * 0.35, cy + h * 0.6, inX, inY);
+  ctx.closePath();
+}
+
+// Sabit sözde-rastgele sayı (iris lifleri her karede aynı yerde dursun)
+function hash(n) { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); }
+
+function drawCatEye(cx, cy, w, h, side, e, px, py, dil) {
+  const c = e.iris;
+  const pcx = cx + px, pcy = cy + py;
+  ctx.save();
+
+  // İris: üstte koyu kırmızımsı turuncu, altta parlak sarı
+  almondPath(cx, cy, w, h, side);
+  ctx.shadowColor = rgb(c, 1, 0, 0.45);
+  ctx.shadowBlur = w * 0.12;
+  const g = ctx.createLinearGradient(0, cy - h * 0.55, 0, cy + h * 0.5);
+  g.addColorStop(0, `rgb(${c[0] * 0.55 | 0},${c[1] * 0.2 | 0},${c[2] * 0.1 | 0})`);
+  g.addColorStop(0.38, rgb(c));
+  g.addColorStop(0.8, rgb([c[0], Math.min(255, c[1] + 75), Math.min(255, c[2] + 40)]));
+  g.addColorStop(1, rgb(c, 0.85));
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.clip();
+
+  // Gözbebeği çevresinde açık renkli hale
+  const rg = ctx.createRadialGradient(pcx, pcy, w * 0.08, pcx, pcy, w * 0.45);
+  rg.addColorStop(0, 'rgba(255,225,110,0.5)');
+  rg.addColorStop(1, 'rgba(255,225,110,0)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(cx - w, cy - h, w * 2, h * 2);
+
+  // İnce iris lifleri: açık ve koyu, farklı uzunluklarda
+  ctx.lineWidth = Math.max(0.6, w * 0.004);
+  for (let i = 0; i < 120; i++) {
+    const r1 = hash(i * 3.1), r2 = hash(i * 7.7), r3 = hash(i * 1.3);
+    const a = (i / 120) * Math.PI * 2 + r1 * 0.04;
+    const r0 = w * (0.12 + r2 * 0.06), r9 = w * (0.3 + r3 * 0.28);
+    ctx.strokeStyle = r1 > 0.45 ? 'rgba(255,240,160,0.32)' : 'rgba(110,25,0,0.3)';
+    ctx.beginPath();
+    ctx.moveTo(pcx + Math.cos(a) * r0, pcy + Math.sin(a) * r0);
+    ctx.lineTo(pcx + Math.cos(a) * r9, pcy + Math.sin(a) * r9);
+    ctx.stroke();
+  }
+
+  // Üst kapağın gölgesi
+  const sg = ctx.createLinearGradient(0, cy - h * 0.6, 0, cy - h * 0.05);
+  sg.addColorStop(0, 'rgba(40,5,0,0.8)');
+  sg.addColorStop(1, 'rgba(40,5,0,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(cx - w, cy - h, w * 2, h);
+
+  // Gözbebeği: dar yarıktan iri ovale
+  const t = clamp((dil - 0.05) / 0.4, 0, 1);
+  const pw = w * dil;
+  const ph = lerp(h * 0.95, Math.min(h * 0.88, pw * 1.25), t);
+  ctx.fillStyle = 'rgb(22,8,4)';
+  ctx.shadowColor = 'rgba(30,5,0,0.9)';
+  ctx.shadowBlur = w * 0.04;
+  ctx.beginPath();
+  ctx.ellipse(pcx, pcy, pw / 2, ph / 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Işık yansıması: gözbebeğinin sağ üstünde parlak bir nokta
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(pcx + pw * 0.22, pcy - ph * 0.28, w * 0.045, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.beginPath();
+  ctx.arc(pcx - pw * 0.25, pcy + ph * 0.25, w * 0.018, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Koyu kenar
+  almondPath(cx, cy, w, h, side);
+  ctx.strokeStyle = 'rgba(30,8,0,0.9)';
+  ctx.lineWidth = w * 0.02;
+  ctx.stroke();
+
+  applyLids(cx, cy, w, h, side, e);
+}
+
+function drawZzz(now, x, y, size) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(80,200,230,0.7)';
+  for (let i = 0; i < 3; i++) {
+    const t = ((now / 1800) + i / 3) % 1;
+    ctx.globalAlpha = Math.sin(t * Math.PI);
+    ctx.font = `bold ${size * (0.6 + t * 0.6)}px system-ui, sans-serif`;
+    ctx.fillText('z', x + t * size * 1.2, y - t * size * 2.2);
+  }
+  ctx.restore();
+}
+
+// ---------- Ana döngü ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  updateMood(now);
+  idleGaze(now);
+  const asleep = isAsleep(now);
+
+  // Hedef ifadeye yumuşak geçiş
+  const target = EXPR[mood];
+  const k = 1 - Math.exp(-dt * 9);
+  for (const key of ['w', 'h', 'lid', 'tilt', 'cheek']) {
+    let tv = target[key];
+    if (key === 'lid' && asleep) tv = 0.93;
+    cur[key] += (tv - cur[key]) * k;
+  }
+  for (let i = 0; i < 3; i++) {
+    cur.color[i] += (target.color[i] - cur.color[i]) * k;
+    cur.iris[i] += (target.iris[i] - cur.iris[i]) * k;
+  }
+  excite *= Math.exp(-dt * 1.2);
+  if (activity === 'dinliyor') excite = Math.max(excite, 0.6);   // dikkatle dinlerken gözbebekleri büyür
+  const dilTarget = asleep ? 0.05 : Math.min(0.48, target.dil + excite * 0.2);
+  cur.dil += (dilTarget - cur.dil) * (1 - Math.exp(-dt * 5));
+  const gk = 1 - Math.exp(-dt * 12);
+  gaze.x += (gaze.tx - gaze.x) * gk;
+  gaze.y += (gaze.ty - gaze.y) * gk;
+
+  // Boyutlar
+  const cat = style === 'kedi';
+  const base = Math.min(W * 0.2, H * 0.45);
+  const ew = cat ? base * 1.4 : base;
+  const eh = cat ? base * 0.78 : base * 1.05;
+  const gap = cat ? base * 0.75 : base * 0.7;
+
+  // Nefes alma ve zıplama
+  let breath = asleep ? Math.sin(now / 900) * 0.05 : Math.sin(now / 500) * 0.012;
+  if (activity === 'konusuyor') breath += Math.abs(Math.sin(now / 110)) * 0.035;   // konuşurken hafif titreşim
+  const hopT = (now - hopAt) / 350;
+  const hop = hopT < 1 ? -Math.sin(hopT * Math.PI) * eh * 0.12 : 0;
+
+  const blink = asleep ? 0 : blinkAmount(now);
+  // Kedide bakışı çoğunlukla gözbebeği taşır, göz az kayar
+  const move = cat ? 0.035 : 0.08;
+  const ox = gaze.x * W * move;
+  const oy = gaze.y * H * move + hop;
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const side of [-1, 1]) {
+    // Baktığı taraftaki göz biraz büyür: derinlik hissi
+    const persp = 1 + gaze.x * side * 0.08;
+    const w = ew * cur.w * persp;
+    const h = eh * cur.h * persp * (1 + breath) * (1 - blink * 0.92);
+    const cx = W / 2 + side * (gap / 2 + ew / 2) + ox;
+    const cy = H / 2 + oy;
+    if (cat) drawCatEye(cx, cy, w, h, side, cur, gaze.x * w * 0.2, gaze.y * h * 0.16, cur.dil);
+    else drawEye(cx, cy, w, h, side, cur);
+  }
+
+  if (asleep) drawZzz(now, W / 2 + gap / 2 + ew + ox, H / 2 - eh * 0.5, ew * 0.3);
+
+  if (showHud) {
+    const shown = asleep ? 'uyuyor' : mood;
+    hud.innerHTML = `Ruh hali: <b>${LABEL[shown]}</b><br>` +
+      `Fare = yüz · tıkla = sev (çok tıkla = kızar) · 1–7 = ifade · Boşluk/🎤 = konuş · S = salla · Y = yüzüstü · C = kedi/robot · F = tam ekran · H = gizle`;
+  } else hud.innerHTML = '';
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+<script type="module" src="beyin.js"></script>
+<script type="module" src="kamera.js"></script>
+<script>
+  // Uygulama gibi kurulabilmesi ve internetsiz açılabilmesi için
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
