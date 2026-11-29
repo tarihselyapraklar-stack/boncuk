@@ -31,6 +31,7 @@ function ayarAc() {
   $('ayarPerde').value = ayar.perde;
   $('ayarHiz').value = ayar.hiz;
   $('ayarUyan').checked = uyanmaAcik;
+  $('ayarTakip').checked = takipAcik;
   $('ayarKamera').checked = localStorage.getItem('robot.kamera') === '1';
   $('ayarAdlar').value = ayar.adlar;
   sesListesiDoldur();
@@ -95,6 +96,8 @@ $('ayar').querySelector('form').addEventListener('submit', e => {
   sesSec();
   localStorage.setItem('robot.adlar', $('ayarAdlar').value.trim());
   uyanmaAcik = $('ayarUyan').checked;
+  takipAcik = $('ayarTakip').checked;
+  localStorage.setItem('robot.takip', takipAcik ? '1' : '0');
   localStorage.setItem('robot.uyan', uyanmaAcik ? '1' : '0');
   if (!uyanmaAcik && mod === 'bekle') durdur();
   kameraAyari($('ayarKamera').checked);
@@ -198,6 +201,9 @@ let tanima = null;
 let mod = null;                // null | 'bekle' | 'komut'
 let mesgul = false;            // Claude cevap üretirken / robot konuşurken
 let uyanmaAcik = localStorage.getItem('robot.uyan') !== '0';
+// Sohbet modu: cevaptan sonra birkaç saniye daha dinler; susarsan adını beklemeye döner
+let takipAcik = localStorage.getItem('robot.takip') !== '0';
+let takipBekliyor = false;
 
 // Türkçe karakterleri ve tekrar eden harfleri sadeleştir: "Boncukk!" → "boncuk"
 function sadelestir(s) {
@@ -401,6 +407,13 @@ function konusmaBittiMi() {
   mesgul = false;
   robot.setActivity(null);
   captionTimer = setTimeout(() => caption.classList.remove('show'), 2500);
+  // Claude cevap verdiyse, adını yeniden söylemeye gerek kalmadan karşılığını dinle
+  if (takipBekliyor && takipAcik) {
+    takipBekliyor = false;
+    setTimeout(() => { if (!mesgul && !tanima) baslat('komut'); }, 300);
+    return;
+  }
+  takipBekliyor = false;
   bekle();   // konuşma bitti, tekrar adını dinlemeye başla
 }
 
@@ -496,6 +509,7 @@ async function sor(metin) {
     if (yeniHatira) hafizaListesiniGoster();
     // Cevabı içeriğiyle birlikte (düşünme blokları dahil) aynen geçmişe ekle
     gecmis.push({ role: 'assistant', content: son.content });
+    takipBekliyor = son.stop_reason !== 'refusal';
   } catch (err) {
     gecmis.pop();   // cevaplanamayan soruyu geçmişten çıkar
     hataGoster(err);
@@ -625,7 +639,7 @@ $('hafizaSil').addEventListener('click', () => {
 // ---------- Yedekle / geri yükle (başka telefona taşımak için) ----------
 // API anahtarı bilerek yedeğe girmez: dosya bir yerde unutulursa anahtar sızmasın.
 const YEDEK_ANAHTARLARI = ['robot.ad', 'robot.adlar', 'robot.hafiza', 'robot.model', 'robot.ses',
-  'robot.perde', 'robot.hiz', 'robot.uyan', 'robot.kamera', 'robot.sonKonusma'];
+  'robot.perde', 'robot.hiz', 'robot.uyan', 'robot.takip', 'robot.kamera', 'robot.sonKonusma'];
 
 $('yedekAl').addEventListener('click', () => {
   const veri = { tur: 'boncuk-yedek', surum: 1, tarih: new Date().toISOString(), ayarlar: {} };
