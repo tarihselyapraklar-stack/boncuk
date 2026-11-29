@@ -4,6 +4,8 @@
 //  Gözler index.html'de; buradan window.robot ile yönetilir.
 // ============================================================
 
+import * as kediSes from './kedi-ses.js';
+
 const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk';
 const MAX_MESAJ = 40;          // bu kadar mesajdan sonra sohbet sıfırdan başlar
 const DUYGULAR = ['normal', 'mutlu', 'uzgun', 'saskin', 'uykulu', 'sikilmis', 'kizgin'];
@@ -32,6 +34,7 @@ function ayarAc() {
   $('ayarHiz').value = ayar.hiz;
   $('ayarUyan').checked = uyanmaAcik;
   $('ayarTakip').checked = takipAcik;
+  $('ayarSesler').checked = kediSesleriAcik;
   $('ayarKamera').checked = localStorage.getItem('robot.kamera') === '1';
   $('ayarAdlar').value = ayar.adlar;
   sesListesiDoldur();
@@ -97,6 +100,9 @@ $('ayar').querySelector('form').addEventListener('submit', e => {
   localStorage.setItem('robot.adlar', $('ayarAdlar').value.trim());
   uyanmaAcik = $('ayarUyan').checked;
   takipAcik = $('ayarTakip').checked;
+  kediSesleriAcik = $('ayarSesler').checked;
+  localStorage.setItem('robot.sesler', kediSesleriAcik ? '1' : '0');
+  if (!kediSesleriAcik) kediSes.dur();
   localStorage.setItem('robot.takip', takipAcik ? '1' : '0');
   localStorage.setItem('robot.uyan', uyanmaAcik ? '1' : '0');
   if (!uyanmaAcik && mod === 'bekle') durdur();
@@ -177,6 +183,10 @@ Hafıza:
 - Senden bir şeyi unutmanı isterlerse [unut: anahtar kelime] ekle.
 - Bu etiketler okunmaz; hatırladığını söylemene gerek yok, doğal davran.
 
+Kedi sesleri:
+- Gerçek bir kedi sesi çıkarabilirsin: [miyav], [mirla] (mırlama), [tisla] (tıslama), [mirp] (kısa selam trili). Etiketi sesin çıkmasını istediğin cümlenin başına koy; ses o cümleden hemen önce çalar.
+- Seyrek kullan: birkaç cevapta bir, duyguya uyduğunda (sevgi görünce mırla, kızınca tısla, selamlaşırken mırp). Sesi ayrıca yazıyla taklit etme.
+
 ${hafiza}`;
 }
 
@@ -204,6 +214,8 @@ let uyanmaAcik = localStorage.getItem('robot.uyan') !== '0';
 // Sohbet modu: cevaptan sonra birkaç saniye daha dinler; susarsan adını beklemeye döner
 let takipAcik = localStorage.getItem('robot.takip') !== '0';
 let takipBekliyor = false;
+// Mırlama, tıslama, miyav
+let kediSesleriAcik = localStorage.getItem('robot.sesler') !== '0';
 
 // Türkçe karakterleri ve tekrar eden harfleri sadeleştir: "Boncukk!" → "boncuk"
 function sadelestir(s) {
@@ -392,14 +404,47 @@ function sesNesnesi(metin) {
   return u;
 }
 
-function soyle(metin) {
+// Cümle içinde [miyav] gibi bir ses etiketi var mı?
+const SES_ETIKETI = /\[(miyav|m[ıi]rla|t[ıi]sla|m[ıi]rp)\]/i;
+function etiketSesi(metin) {
+  const m = metin.match(SES_ETIKETI);
+  return m ? sadelestir(m[1]) : null;      // miyav | mirla | tisla | mirp
+}
+
+// Sesler ve cümleler sırayla çalınsın diye bir kuyruk.
+// Etiketsiz cümleler ses motoruna hemen eklenir; kedi sesi olan bir adım
+// önce önceki cümlelerin bitmesini bekler, sesi çalar, sonra konuşur.
+let sira = Promise.resolve();
+let siraNo = 0;               // sustur() artırır: eski kuyruk adımları iptal olur
+const uyu = ms => new Promise(r => setTimeout(r, ms));
+async function konusmaBitsin(no) {
+  const son = Date.now() + 20000;
+  while ((speechSynthesis.speaking || speechSynthesis.pending) && no === siraNo && Date.now() < son) await uyu(100);
+}
+
+function soyle(metin, sesAdi = null) {
+  sesAdi = sesAdi || etiketSesi(metin);
+  if (!kediSesleriAcik) sesAdi = null;
   metin = metin.replace(/\[[^\]]*\]/g, '').replace(/[*_#`]/g, '').trim();
-  if (!metin) return;
-  const u = sesNesnesi(metin);
+  if (!metin && !sesAdi) return;
+  const no = siraNo;
   bekleyenSes++;
   robot.setActivity('konusuyor');
-  u.onend = u.onerror = () => { bekleyenSes--; konusmaBittiMi(); };
-  speechSynthesis.speak(u);
+  const bitti = () => { if (no !== siraNo) return; bekleyenSes--; konusmaBittiMi(); };
+  sira = sira.then(async () => {
+    if (no !== siraNo) return;
+    if (sesAdi) {
+      await konusmaBitsin(no);
+      if (no !== siraNo) return;
+      const sn = kediSes.cal(sesAdi);
+      await uyu(sn * 1000 + 120);
+      if (no !== siraNo) return;
+    }
+    if (!metin) { bitti(); return; }
+    const u = sesNesnesi(metin);
+    u.onend = u.onerror = bitti;
+    speechSynthesis.speak(u);
+  }).catch(err => { console.warn(err); bitti(); });
 }
 
 function konusmaBittiMi() {
@@ -418,7 +463,10 @@ function konusmaBittiMi() {
 }
 
 function sustur() {
-  if (speechSynthesis.speaking || bekleyenSes) speechSynthesis.cancel();
+  siraNo++;
+  sira = Promise.resolve();
+  kediSes.dur();
+  if (speechSynthesis.speaking || speechSynthesis.pending || bekleyenSes) speechSynthesis.cancel();
   bekleyenSes = 0;
 }
 
@@ -546,31 +594,50 @@ else bekle();
 // Claude'a sormadan, yerel kısa cümleler: hızlı ve ücretsiz.
 // (Robotun kendi adını içermemeli, yoksa uyandırma dinlemesi kendini duyabilir.)
 const TEPKILER = {
-  sevildi: { olasilik: 0.35, cumleler: ['Mırr…', 'Hihi, gıdıklanıyorum!', 'Bir daha!', 'Mırrr, çok hoşuma gitti.'] },
-  kizdi:   { olasilik: 1,    cumleler: ['Hey! Yeter ama!', 'Hıh! Kızdım bak.', 'Dur artık, başım döndü!'] },
-  uyandi:  { olasilik: 0.8,  cumleler: ['Hıı? Uyuyordum…', 'Ah, geldin mi?', 'Esniyorum… Merhaba!'] },
-  sikildi: { olasilik: 0.6,  cumleler: ['Sıkıldım…', 'Kimse benimle konuşmuyor…', 'Hıımm, ne yapsam?'] },
-  sallandi:   { olasilik: 1,   cumleler: ['Başım döndü!', 'Vaaay, dünya dönüyor!', 'Dur dur, gözlerim karardı!'] },
-  kaldirildi: { olasilik: 0.9, cumleler: ['Beni kucağına mı aldın? Yaşasın!', 'Yükseklerdeyim!', 'Hop! Nereye gidiyoruz?'] },
-  yuzGordu:   { olasilik: 0.6, cumleler: ['Seni gördüm!', 'A, geldin!', 'Merhaba, seni özledim!'] },
+  sevildi: { olasilik: 0.35, ses: 'mirla', cumleler: ['Mırr…', 'Hihi, gıdıklanıyorum!', 'Bir daha!', 'Mırrr, çok hoşuma gitti.'] },
+  kizdi:   { olasilik: 1,    ses: 'tisla', cumleler: ['Hey! Yeter ama!', 'Hıh! Kızdım bak.', 'Dur artık, başım döndü!'] },
+  uyandi:  { olasilik: 0.8,  ses: 'miyav-uykulu', cumleler: ['Hıı? Uyuyordum…', 'Ah, geldin mi?', 'Esniyorum… Merhaba!'] },
+  sikildi: { olasilik: 0.6,  ses: 'miyav', cumleler: ['Sıkıldım…', 'Kimse benimle konuşmuyor…', 'Hıımm, ne yapsam?'] },
+  sallandi:   { olasilik: 1,   ses: ['mirp', 'miyav-kizgin'], cumleler: ['Başım döndü!', 'Vaaay, dünya dönüyor!', 'Dur dur, gözlerim karardı!'] },
+  kaldirildi: { olasilik: 0.9, ses: 'mirp', cumleler: ['Beni kucağına mı aldın? Yaşasın!', 'Yükseklerdeyim!', 'Hop! Nereye gidiyoruz?'] },
+  yuzGordu:   { olasilik: 0.6, ses: 'miyav-mutlu', cumleler: ['Seni gördüm!', 'A, geldin!', 'Merhaba, seni özledim!'] },
 };
 let sonTepki = 0;
+let sonMirlama = 0;
+const rastgele = dizi => dizi[Math.floor(Math.random() * dizi.length)];
 
 function tepki(olay) {
   const t = TEPKILER[olay];
   const simdi = Date.now();
   if (!t || mesgul || mod === 'komut' || speechSynthesis.speaking) return;
-  if (simdi - sonTepki < 15000 || Math.random() > t.olasilik) return;
+  if (simdi - sonTepki < 15000 || Math.random() > t.olasilik) {
+    // Cümle söylemese de sevilince mırlar
+    if (olay === 'sevildi' && kediSesleriAcik && simdi - sonMirlama > 3000) {
+      sonMirlama = simdi;
+      kediSes.mirla(2.2, 0.8);
+    }
+    return;
+  }
   sonTepki = simdi;
-  const cumle = t.cumleler[Math.floor(Math.random() * t.cumleler.length)];
+  if (olay === 'sevildi') sonMirlama = simdi;
+  const sesAdi = Array.isArray(t.ses) ? rastgele(t.ses) : t.ses;
+  const cumle = rastgele(t.cumleler);
   yaz(cumle, 'robot');
-  soyle(cumle);
+  soyle(cumle, sesAdi);
 }
 
 for (const olay of Object.keys(TEPKILER)) robot.on(olay, () => tepki(olay));
 
 // Uyuyunca o anki sohbeti unutur (kalıcı hafıza durur), uyanınca yeni bir sohbet başlar
-robot.on('uyudu', () => { gecmis = []; });
+robot.on('uyudu', () => { gecmis = []; uykuBasladi = Date.now(); });
+
+// Uykuya dalınca ilk birkaç dakika hafifçe mırlar
+let uykuBasladi = 0;
+setInterval(() => {
+  if (!kediSesleriAcik || !robot.isAsleep() || mesgul || mod === 'komut' || speechSynthesis.speaking) return;
+  if (Date.now() - uykuBasladi > 3 * 60 * 1000) return;
+  kediSes.mirla(3.6, 0.22);
+}, 5000);
 
 // Yüzüstü konunca konuşmayı keser, iyi geceler der ve uyur
 robot.on('yuzustu', () => {
@@ -580,6 +647,7 @@ robot.on('yuzustu', () => {
   const cumle = 'İyi geceler…';
   yaz(cumle, 'robot', 2500);
   speechSynthesis.speak(sesNesnesi(cumle));
+  uykuBasladi = Date.now() + 2000;
   bekle();
 });
 
@@ -639,7 +707,7 @@ $('hafizaSil').addEventListener('click', () => {
 // ---------- Yedekle / geri yükle (başka telefona taşımak için) ----------
 // API anahtarı bilerek yedeğe girmez: dosya bir yerde unutulursa anahtar sızmasın.
 const YEDEK_ANAHTARLARI = ['robot.ad', 'robot.adlar', 'robot.hafiza', 'robot.model', 'robot.ses',
-  'robot.perde', 'robot.hiz', 'robot.uyan', 'robot.takip', 'robot.kamera', 'robot.sonKonusma'];
+  'robot.perde', 'robot.hiz', 'robot.uyan', 'robot.takip', 'robot.sesler', 'robot.kamera', 'robot.sonKonusma'];
 
 $('yedekAl').addEventListener('click', () => {
   const veri = { tur: 'boncuk-yedek', surum: 1, tarih: new Date().toISOString(), ayarlar: {} };

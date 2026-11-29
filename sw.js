@@ -3,9 +3,9 @@
 // internet kesilince de gözler açılmaya devam eder.
 // Dış kütüphaneler (Claude SDK, yüz algılama modeli): önce önbellek, çünkü sürümleri sabit.
 
-const SURUM = 'boncuk-v1';
+const SURUM = 'boncuk-v2';
 const DOSYALAR = [
-  './', './index.html', './beyin.js', './kamera.js', './manifest.webmanifest',
+  './', './index.html', './beyin.js', './kamera.js', './kedi-ses.js', './manifest.webmanifest',
   './simge/simge-192.png', './simge/simge-512.png', './simge/simge-maskable-512.png',
 ];
 const DIS_KAYNAKLAR = ['esm.sh', 'cdn.jsdelivr.net', 'storage.googleapis.com'];
